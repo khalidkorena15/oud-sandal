@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>لوحة التحكم | Oud Sandal</title>
+<link rel="icon" href="../assets/favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+  .adm{max-width:1180px;margin:0 auto;padding:24px 20px 80px}
+  .bar{display:flex;align-items:center;gap:12px;margin-bottom:22px;flex-wrap:wrap}
+  .bar h1{font-size:28px;margin-inline-end:auto}
+  .tabs{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap}
+  .tabs button{padding:10px 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+  .tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  th,td{padding:10px 12px;text-align:start;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+  th{background:var(--bg2);font-weight:700}
+  td .th{width:52px;height:52px;border-radius:10px;overflow:hidden;background:var(--bg2);display:grid;place-items:center;font-size:20px}
+  td .th img{width:100%;height:100%;object-fit:cover}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;background:var(--bg2)}
+  .pill.on{background:#e3f3e6;color:#22603a}.pill.off{background:#f6e3e0;color:#8a2c23}
+  .acts{display:flex;gap:6px}
+  .acts button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px;cursor:pointer;font-size:13px}
+  .acts .del{color:#8a2c23}
+  dialog{margin:auto;max-height:92vh;border:0;border-radius:20px;padding:0;width:min(720px,94vw);background:var(--bg);box-shadow:0 30px 80px rgba(0,0,0,.25)}
+  dialog::backdrop{background:rgba(20,14,8,.45)}
+  dialog .form{border:0;border-radius:0}
+  .preview{width:110px;height:110px;border-radius:12px;background:var(--bg2);overflow:hidden;display:grid;place-items:center;color:var(--ink2);font-size:12px}
+  .preview img{width:100%;height:100%;object-fit:cover}
+  .row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  .chk{display:flex!important;flex-direction:row!important;align-items:center;gap:8px}
+  .chk input{width:auto}
+  .scroll{overflow-x:auto}
+  #alert{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:200;min-width:260px;text-align:center}
+  @media (max-width:640px){ .hide-m{display:none} }
+</style>
+</head>
+<body>
+<div class="adm">
+  <div class="bar"><img src="../assets/logo-sm.jpg" alt="" style="width:46px;height:46px;border-radius:50%"><h1>لوحة تحكم عود صندل</h1>
+    <span class="note" id="who"></span><a class="btn btn-line btn-sm" href="../" target="_blank">عرض الموقع</a></div>
+  <div class="tabs"><button data-tab="products" class="on">المنتجات</button><button data-tab="agents">المناديب</button><button data-tab="settings">الإعدادات</button></div>
+  <div id="view"></div>
+</div>
+<div id="alert"></div>
+<dialog id="dlg"></dialog>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CATS = { stickers: 'استيكرات الحنة', henna: 'أنواع الحنة', hair: 'حنة الشعر', glossy: 'قلوسي الحنة' };
+const SUBS = {
+  stickers: { bride: 'حنة العروس', jadaat: 'جداعات', soft: 'حنة ناعمة', frames: 'براويز', kids: 'حنة أطفال', ramadan: 'حنة رمضان', groom: 'حنة العريس', feet: 'استيكرات الأرجل', nails: 'تصميمات الأظافر' },
+  henna: { sudanese: 'الحنة السودانية', yemeni: 'الحنة اليمنية', bigen: 'حنة البيقن' },
+  hair: { hair: 'حنة الشعر' },
+  glossy: { black: 'أسود', kadi: 'كادي' }
+};
+let tab = 'products', data = { products: [], agents: [], settings: {} };
+
+async function api(path, opt = {}) {
+  const r = await fetch('/api/admin/' + path, { credentials: 'include', ...opt, headers: opt.body instanceof FormData ? {} : { 'Content-Type': 'application/json', ...(opt.headers || {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+function alertMsg(msg, ok = true) { const a = $('#alert'); a.innerHTML = `<div class="${ok ? 'ok' : 'err'}">${esc(msg)}</div>`; clearTimeout(a._t); a._t = setTimeout(() => a.innerHTML = '', 2600); }
+
+async function loadAll() {
+  try {
+    const [me, products, agents, settings] = await Promise.all([api('me'), api('products'), api('agents'), api('settings')]);
+    $('#who').textContent = me.email;
+    data = { products, agents, settings };
+    render();
+  } catch (e) {
+    $('#view').innerHTML = `<div class="err">تعذر الدخول للوحة التحكم (${esc(e.message)}).<br>تأكدي من تسجيل الدخول عبر Cloudflare Access ومن ربط قاعدة البيانات.</div>`;
+  }
+}
+
+function render() {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  ({ products: viewProducts, agents: viewAgents, settings: viewSettings })[tab]();
+}
+
+/* ---------------- products ---------------- */
+function viewProducts() {
+  const P = data.products;
+  $('#view').innerHTML = `<div class="bar"><b>${P.length} منتج</b><span style="margin-inline-start:auto"></span><button class="btn btn-gold btn-sm" id="newP">+ منتج جديد</button></div>
+  <div class="scroll"><table><thead><tr><th></th><th>المنتج</th><th class="hide-m">القسم</th><th>السعر</th><th class="hide-m">الحالة</th><th></th></tr></thead><tbody>
+  ${P.map(p => `<tr><td><div class="th">${p.image ? `<img src="${esc(p.image)}" alt="">` : '✿'}</div></td>
+    <td><b>${esc(p.name_ar)}</b><div class="note">${esc(p.name_en || '')}</div></td>
+    <td class="hide-m">${esc(CATS[p.category] || p.category)}<div class="note">${esc(SUBS[p.category]?.[p.subcategory] || '')}</div></td>
+    <td>${p.price ? esc(p.price) : '<span class="note">عند الطلب</span>'}</td>
+    <td class="hide-m"><span class="pill ${p.active ? 'on' : 'off'}">${p.active ? 'ظاهر' : 'مخفي'}</span> ${p.featured ? '<span class="pill">مميز ⭐</span>' : ''}</td>
+    <td><div class="acts"><button data-edit="${p.id}">تعديل</button><button data-tog="${p.id}">${p.active ? 'إخفاء' : 'إظهار'}</button><button class="del" data-del="${p.id}">حذف</button></div></td></tr>`).join('')}
+  </tbody></table></div>`;
+  $('#newP').onclick = () => productForm({ category: 'stickers', active: 1, featured: 0, sort: P.length + 1 });
+  $('#view').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => productForm(P.find(p => p.id == b.dataset.edit)));
+  $('#view').querySelectorAll('[data-tog]').forEach(b => b.onclick = async () => { const p = P.find(x => x.id == b.dataset.tog); await save('products', p.id, { active: p.active ? 0 : 1 }); });
+  $('#view').querySelectorAll('[data-del]').forEach(b => b.onclick = () => confirmDel('products', b.dataset.del));
+}
+
+function subOptions(cat, cur) { return Object.entries(SUBS[cat] || {}).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${v}</option>`).join(''); }
+
+function productForm(p) {
+  const d = $('#dlg');
+  d.innerHTML = `<form class="form" id="pf" method="dialog">
+    <h2 style="font-size:24px">${p.id ? 'تعديل منتج' : 'منتج جديد'}</h2>
+    <div class="two"><label>القسم<select name="category">${Object.entries(CATS).map(([k, v]) => `<option value="${k}" ${k === p.category ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label>النوع<select name="subcategory">${subOptions(p.category, p.subcategory)}</select></label></div>
+    <div class="two"><label>الاسم بالعربي *<input name="name_ar" value="${esc(p.name_ar)}" required></label><label>الاسم بالإنجليزي<input name="name_en" value="${esc(p.name_en)}" dir="ltr"></label></div>
+    <label>الوصف بالعربي<textarea name="desc_ar">${esc(p.desc_ar)}</textarea></label>
+    <label>الوصف بالإنجليزي<textarea name="desc_en" dir="ltr">${esc(p.desc_en)}</textarea></label>
+    <div class="two"><label>السعر (اتركيه فارغًا = السعر عند الطلب)<input name="price" type="number" step="0.01" min="0" value="${p.price ?? ''}"></label><label>الترتيب<input name="sort" type="number" value="${p.sort ?? 0}"></label></div>
+    <div class="row"><div class="preview" id="pv">${p.image ? `<img src="${esc(p.image)}" alt="">` : 'بدون صورة'}</div>
+      <div style="display:grid;gap:8px;flex:1"><label>صورة المنتج (JPG / PNG / WEBP حتى 5MB)<input type="file" id="pfile" accept="image/jpeg,image/png,image/webp"></label>
+      <input name="image" id="pimg" value="${esc(p.image)}" placeholder="أو رابط صورة" dir="ltr"></div></div>
+    <div class="row"><label class="chk"><input type="checkbox" name="featured" ${p.featured ? 'checked' : ''}> منتج مميز (يظهر في الرئيسية)</label>
+      <label class="chk"><input type="checkbox" name="active" ${p.active ? 'checked' : ''}> ظاهر في الموقع</label></div>
+    <div class="row"><button class="btn btn-gold" id="psave" type="button">حفظ</button><button class="btn btn-line" value="cancel">إلغاء</button></div>
+  </form>`;
+  d.showModal();
+  const f = $('#pf');
+  f.category.onchange = () => f.subcategory.innerHTML = subOptions(f.category.value);
+  $('#pfile').onchange = async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    $('#pv').textContent = 'جارٍ الرفع…';
+    try { const fd = new FormData(); fd.append('file', file); const r = await api('upload', { method: 'POST', body: fd }); $('#pimg').value = r.url; $('#pv').innerHTML = `<img src="${esc(r.url)}" alt="">`; }
+    catch (err) { $('#pv').textContent = 'فشل الرفع'; alertMsg(err.message, false); }
+  };
+  $('#pimg').oninput = (e) => $('#pv').innerHTML = e.target.value ? `<img src="${esc(e.target.value)}" alt="">` : 'بدون صورة';
+  $('#psave').onclick = async () => {
+    if (!f.name_ar.value.trim()) return alertMsg('اكتبي اسم المنتج بالعربي', false);
+    const body = Object.fromEntries(new FormData(f).entries());
+    body.featured = f.featured.checked ? 1 : 0; body.active = f.active.checked ? 1 : 0;
+    if (await save('products', p.id, body)) d.close();
+  };
+}
+
+/* ---------------- agents ---------------- */
+function viewAgents() {
+  const A = data.agents;
+  $('#view').innerHTML = `<div class="bar"><b>${A.length} مندوبة</b><span style="margin-inline-start:auto"></span><button class="btn btn-gold btn-sm" id="newA">+ مندوبة جديدة</button></div>
+  <div class="scroll"><table><thead><tr><th>الاسم</th><th>الدولة</th><th>واتساب</th><th></th></tr></thead><tbody>
+  ${A.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${esc(a.country_ar)} <span class="note">${esc(a.country_en || '')}</span></td><td dir="ltr" style="text-align:end">${esc(a.whatsapp)}</td>
+    <td><div class="acts"><button data-edit="${a.id}">تعديل</button><button class="del" data-del="${a.id}">حذف</button></div></td></tr>`).join('')}
+  </tbody></table></div>`;
+  $('#newA').onclick = () => agentForm({ sort: A.length + 1 });
+  $('#view').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => agentForm(A.find(a => a.id == b.dataset.edit)));
+  $('#view').querySelectorAll('[data-del]').forEach(b => b.onclick = () => confirmDel('agents', b.dataset.del));
+}
+function agentForm(a) {
+  const d = $('#dlg');
+  d.innerHTML = `<form class="form" id="af" method="dialog"><h2 style="font-size:24px">${a.id ? 'تعديل مندوبة' : 'مندوبة جديدة'}</h2>
+    <label>الاسم *<input name="name" value="${esc(a.name)}"></label>
+    <div class="two"><label>الدولة بالعربي<input name="country_ar" value="${esc(a.country_ar)}"></label><label>الدولة بالإنجليزي<input name="country_en" value="${esc(a.country_en)}" dir="ltr"></label></div>
+    <div class="two"><label>رقم واتساب (مع رمز الدولة، بدون +)<input name="whatsapp" value="${esc(a.whatsapp)}" dir="ltr" inputmode="tel"></label><label>الترتيب<input name="sort" type="number" value="${a.sort ?? 0}"></label></div>
+    <div class="row"><button class="btn btn-gold" id="asave" type="button">حفظ</button><button class="btn btn-line" value="cancel">إلغاء</button></div></form>`;
+  d.showModal();
+  $('#asave').onclick = async () => { const f = $('#af'); if (!f.name.value.trim()) return alertMsg('اكتبي الاسم', false); if (await save('agents', a.id, Object.fromEntries(new FormData(f).entries()))) d.close(); };
+}
+
+/* ---------------- settings ---------------- */
+function viewSettings() {
+  const s = data.settings;
+  const F = [['whatsapp', 'رقم واتساب الطلبات (مع رمز الدولة، بدون +)'], ['order_email', 'إيميل استقبال الطلبات (اختياري)'], ['currency', 'العملة (EGP / SDG / SAR / AED / USD)'],
+    ['instagram', 'رابط انستغرام'], ['tiktok', 'رابط تيك توك'], ['facebook_page', 'رابط صفحة فيسبوك'], ['facebook_group', 'رابط قروب فيسبوك'], ['whatsapp_group', 'رابط قروب واتساب'], ['snapchat', 'رابط سناب شات']];
+  $('#view').innerHTML = `<form class="form" id="sf" style="max-width:720px">${F.map(([k, l]) => `<label>${l}<input name="${k}" value="${esc(s[k])}" dir="ltr"></label>`).join('')}
+    <p class="note">عند إضافة الإيميل لأول مرة: أرسلي طلبًا تجريبيًا من الموقع، وسيصلك إيميل تفعيل من FormSubmit | اضغطي "Activate" مرة واحدة فقط.</p>
+    <button class="btn btn-gold" type="button" id="ssave">حفظ الإعدادات</button></form>`;
+  $('#ssave').onclick = async () => {
+    try { await api('settings', { method: 'PUT', body: JSON.stringify(Object.fromEntries(new FormData($('#sf')).entries())) }); alertMsg('تم الحفظ'); data.settings = await api('settings'); }
+    catch (e) { alertMsg(e.message, false); }
+  };
+}
+
+/* ---------------- shared ---------------- */
+async function save(table, id, body) {
+  try {
+    await api(id ? `${table}/${id}` : table, { method: id ? 'PUT' : 'POST', body: JSON.stringify(body) });
+    data[table] = await api(table); alertMsg('تم الحفظ'); render(); return true;
+  } catch (e) { alertMsg(e.message, false); return false; }
+}
+function confirmDel(table, id) {
+  const d = $('#dlg');
+  d.innerHTML = `<form class="form" method="dialog"><h2 style="font-size:22px">تأكيد الحذف</h2><p>هل أنتِ متأكدة؟ لا يمكن التراجع.</p>
+    <div class="row"><button class="btn btn-dark" id="yes" type="button" style="background:#8a2c23">حذف</button><button class="btn btn-line" value="cancel">إلغاء</button></div></form>`;
+  d.showModal();
+  $('#yes').onclick = async () => { try { await api(`${table}/${id}`, { method: 'DELETE' }); data[table] = await api(table); render(); alertMsg('تم الحذف'); } catch (e) { alertMsg(e.message, false); } d.close(); };
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+loadAll();
+})();
+</script>
+</body>
+</html>
